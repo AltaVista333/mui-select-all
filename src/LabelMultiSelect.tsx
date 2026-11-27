@@ -7,9 +7,21 @@ import SearchIcon from '@mui/icons-material/Search';
 
 import type { LabelOption } from './types';
 
-/** Служебный пункт «Выбрать все». В value не попадает. */
-const ALL = '__all__' as const;
-type Item = LabelOption | typeof ALL;
+type Row =
+  | { kind: 'cluster'; cluster: string }
+  | { kind: 'label'; option: LabelOption };
+
+const visuallyHidden = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  p: 0,
+  m: '-1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+} as const;
 
 const plural = (n: number, forms: readonly [string, string, string]) => {
   const mod10 = n % 10;
@@ -18,6 +30,89 @@ const plural = (n: number, forms: readonly [string, string, string]) => {
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return forms[1];
   return forms[2];
 };
+
+const matchesQuery = (option: LabelOption, query: string) =>
+  !query ||
+  option.label.toLowerCase().includes(query) ||
+  option.cluster.toLowerCase().includes(query);
+
+const groupByCluster = (list: LabelOption[]) => {
+  const groups: Array<{ cluster: string; labels: LabelOption[] }> = [];
+  const indexByCluster = new Map<string, number>();
+
+  for (const option of list) {
+    const position = indexByCluster.get(option.cluster);
+    if (position === undefined) {
+      indexByCluster.set(option.cluster, groups.length);
+      groups.push({ cluster: option.cluster, labels: [option] });
+    } else {
+      groups[position].labels.push(option);
+    }
+  }
+
+  return groups;
+};
+
+const buildRows = (options: LabelOption[], value: LabelOption[], query: string): Row[] => {
+  const q = query.trim().toLowerCase();
+  const selectedIds = new Set(value.map((option) => option.id));
+  const activeCluster = value[0]?.cluster ?? null;
+
+  // Метки другого кластера в список не попадают.
+  const base = options.filter(
+    (option) =>
+      (!activeCluster || option.cluster === activeCluster) && matchesQuery(option, q),
+  );
+
+  // Во время поиска показываем плоский список, без групповых строк.
+  if (q) {
+    const picked = base.filter((option) => selectedIds.has(option.id));
+    const rest = base.filter((option) => !selectedIds.has(option.id));
+    return [...picked, ...rest].map((option) => ({ kind: 'label', option }));
+  }
+
+  const rows: Row[] = [];
+  for (const group of groupByCluster(base)) {
+    rows.push({ kind: 'cluster', cluster: group.cluster });
+    const picked = group.labels.filter((option) => selectedIds.has(option.id));
+    const rest = group.labels.filter((option) => !selectedIds.has(option.id));
+    for (const option of [...picked, ...rest]) {
+      rows.push({ kind: 'label', option });
+    }
+  }
+
+  return rows;
+};
+
+const firstLabelIndex = (rows: Row[]) => {
+  const index = rows.findIndex((row) => row.kind === 'label');
+  return index === -1 ? 0 : index;
+};
+
+function CheckboxMark({ checked, mixed }: { checked: boolean; mixed?: boolean }) {
+  return (
+    <Box
+      aria-hidden
+      sx={{
+        width: 18,
+        height: 18,
+        borderRadius: '4px',
+        border: '2px solid',
+        borderColor: checked || mixed ? 'primary.main' : 'text.disabled',
+        bgcolor: checked ? 'primary.main' : 'transparent',
+        display: 'grid',
+        placeItems: 'center',
+        flexShrink: 0,
+      }}
+    >
+      {mixed ? (
+        <RemoveIcon sx={{ fontSize: 12, color: 'primary.main' }} />
+      ) : checked ? (
+        <CheckIcon sx={{ fontSize: 12, color: 'common.white' }} />
+      ) : null}
+    </Box>
+  );
+}
 
 type LabelMultiSelectProps = {
   options: LabelOption[];
@@ -51,58 +146,24 @@ export default function LabelMultiSelect({
   const [anchorWidth, setAnchorWidth] = useState<number>();
   const [announcement, setAnnouncement] = useState('');
 
-  // Прокручиваем список к активному пункту только при навигации с клавиатуры.
   const scrollOnActiveRef = useRef(false);
-
   const rootRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const popperRef = useRef<HTMLDivElement>(null);
 
   const normalizedQuery = query.trim().toLowerCase();
-
-  const filtered = useMemo(
-    () =>
-      normalizedQuery
-        ? options.filter(
-            (option) =>
-              option.label.toLowerCase().includes(normalizedQuery) ||
-              option.cluster.toLowerCase().includes(normalizedQuery),
-          )
-        : options,
-    [options, normalizedQuery],
-  );
-
   const selectedIds = useMemo(() => new Set(value.map((option) => option.id)), [value]);
-
-  // Отмеченные варианты поднимаются в начало, порядок внутри групп сохраняется.
-  const ordered = useMemo(() => {
-    const picked: LabelOption[] = [];
-    const rest: LabelOption[] = [];
-    for (const option of filtered) {
-      (selectedIds.has(option.id) ? picked : rest).push(option);
-    }
-    return [...picked, ...rest];
-  }, [filtered, selectedIds]);
-
-  const allSelected =
-    options.length > 0 &&
-    value.length === options.length &&
-    options.every((option) => value.some((selected) => selected.id === option.id));
-  const someSelected = value.length > 0 && !allSelected;
-
-  // «Выбрать все» показываем, только когда есть подходящие варианты.
-  const showAll = ordered.length > 0;
-  const items: Item[] = useMemo(
-    () => (showAll ? [ALL, ...ordered] : ordered),
-    [showAll, ordered],
+  const rows = useMemo(
+    () => buildRows(options, value, normalizedQuery),
+    [options, value, normalizedQuery],
   );
 
   const optionId = (index: number) => `${listboxId}-option-${index}`;
 
   useEffect(() => {
-    setActiveIndex((index) => Math.min(index, Math.max(items.length - 1, 0)));
-  }, [items.length]);
+    setActiveIndex((index) => Math.min(index, Math.max(rows.length - 1, 0)));
+  }, [rows.length]);
 
   useEffect(() => {
     if (!open || !scrollOnActiveRef.current) return;
@@ -119,12 +180,15 @@ export default function LabelMultiSelect({
       list.scrollTop += elRect.bottom - listRect.bottom;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, activeIndex, items.length]);
+  }, [open, activeIndex, rows.length]);
 
   const openList = () => {
     setAnchorWidth(fieldRef.current?.offsetWidth);
-    // 0 — «Выбрать все»; при открытии подсвечиваем первый реальный вариант.
-    setActiveIndex(1);
+    scrollOnActiveRef.current = false;
+    const selectedRow = rows.findIndex(
+      (row) => row.kind === 'label' && selectedIds.has(row.option.id),
+    );
+    setActiveIndex(selectedRow >= 0 ? selectedRow : firstLabelIndex(rows));
     setOpen(true);
   };
 
@@ -135,7 +199,11 @@ export default function LabelMultiSelect({
   };
 
   const announceValue = (next: LabelOption[]) =>
-    setAnnouncement(`Выбрано меток: ${next.length} из ${options.length}`);
+    setAnnouncement(
+      next.length === 0
+        ? 'Метки не выбраны'
+        : `Выбрано меток: ${next.length} из ${options.length}`,
+    );
 
   const toggleOption = (option: LabelOption) => {
     const exists = selectedIds.has(option.id);
@@ -146,23 +214,31 @@ export default function LabelMultiSelect({
     onChange(next);
     announceValue(next);
 
-    // После перестановки активный пункт должен остаться на том же варианте.
-    const nextIds = new Set(next.map((selected) => selected.id));
-    const nextOrdered = [
-      ...filtered.filter((item) => nextIds.has(item.id)),
-      ...filtered.filter((item) => !nextIds.has(item.id)),
-    ];
-    const nextIndex = nextOrdered.findIndex((item) => item.id === option.id);
-    if (nextIndex >= 0) setActiveIndex(nextIndex + (showAll ? 1 : 0));
+    const nextRows = buildRows(options, next, normalizedQuery);
+    const index = nextRows.findIndex(
+      (row) => row.kind === 'label' && row.option.id === option.id,
+    );
+    if (index >= 0) setActiveIndex(index);
   };
 
-  const toggleAll = () => {
-    const next = allSelected ? [] : [...options];
+  const toggleCluster = (cluster: string) => {
+    const clusterLabels = options.filter((option) => option.cluster === cluster);
+    const allSelected =
+      clusterLabels.length > 0 &&
+      clusterLabels.every((option) => selectedIds.has(option.id));
+
+    const next = allSelected
+      ? value.filter((option) => option.cluster !== cluster)
+      : [...value, ...clusterLabels.filter((option) => !selectedIds.has(option.id))];
+
     onChange(next);
-    setActiveIndex(0);
-    setAnnouncement(
-      allSelected ? 'Выбор снят со всех вариантов' : `Выбрано меток: ${options.length} из ${options.length}`,
+    announceValue(next);
+
+    const nextRows = buildRows(options, next, normalizedQuery);
+    const index = nextRows.findIndex(
+      (row) => row.kind === 'cluster' && row.cluster === cluster,
     );
+    if (index >= 0) setActiveIndex(index);
   };
 
   const handleClear = () => {
@@ -170,29 +246,36 @@ export default function LabelMultiSelect({
     onChange([]);
     setQuery('');
     setAnnouncement(hadValue ? 'Выбор очищен' : 'Поиск очищен');
+
+    const nextRows = buildRows(options, [], '');
+    setActiveIndex(firstLabelIndex(nextRows));
     inputRef.current?.focus();
   };
 
   const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const next = event.target.value;
-    setQuery(next);
-    if (!open) openList();
+    const nextQuery = event.target.value;
+    setQuery(nextQuery);
+    if (!open) {
+      setAnchorWidth(fieldRef.current?.offsetWidth);
+      setOpen(true);
+    }
 
-    const q = next.trim().toLowerCase();
-    const matches = q
-      ? options.filter(
-          (option) =>
-            option.label.toLowerCase().includes(q) || option.cluster.toLowerCase().includes(q),
-        )
-      : options;
+    const q = nextQuery.trim().toLowerCase();
+    const nextRows = buildRows(options, value, q);
+    setActiveIndex(q ? 0 : firstLabelIndex(nextRows));
 
-    // 0 — «Выбрать все», значит первый реальный вариант — это 1.
-    setActiveIndex(matches.length > 0 ? 1 : 0);
-    setAnnouncement(
-      q
-        ? `Найдено ${matches.length} ${plural(matches.length, ['вариант', 'варианта', 'вариантов'])}`
-        : '',
-    );
+    if (q) {
+      const activeCluster = value[0]?.cluster ?? null;
+      const count = options.filter(
+        (option) =>
+          (!activeCluster || option.cluster === activeCluster) && matchesQuery(option, q),
+      ).length;
+      setAnnouncement(
+        `Найдено ${count} ${plural(count, ['метка', 'метки', 'меток'])}`,
+      );
+    } else {
+      setAnnouncement('');
+    }
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -203,8 +286,8 @@ export default function LabelMultiSelect({
         openList();
         return;
       }
-      if (items.length === 0) return;
-      setActiveIndex((index) => (index + 1) % items.length);
+      if (rows.length === 0) return;
+      setActiveIndex((index) => (index + 1) % rows.length);
       return;
     }
 
@@ -215,8 +298,8 @@ export default function LabelMultiSelect({
         openList();
         return;
       }
-      if (items.length === 0) return;
-      setActiveIndex((index) => (index - 1 + items.length) % items.length);
+      if (rows.length === 0) return;
+      setActiveIndex((index) => (index - 1 + rows.length) % rows.length);
       return;
     }
 
@@ -231,14 +314,14 @@ export default function LabelMultiSelect({
     if (event.key === 'Home') {
       event.preventDefault();
       scrollOnActiveRef.current = true;
-      if (items.length > 0) setActiveIndex(0);
+      if (rows.length > 0) setActiveIndex(0);
       return;
     }
 
     if (event.key === 'End') {
       event.preventDefault();
       scrollOnActiveRef.current = true;
-      if (items.length > 0) setActiveIndex(items.length - 1);
+      if (rows.length > 0) setActiveIndex(rows.length - 1);
       return;
     }
 
@@ -256,9 +339,10 @@ export default function LabelMultiSelect({
     if (event.key === 'Enter') {
       event.preventDefault();
       scrollOnActiveRef.current = true;
-      const item = items[activeIndex];
-      if (item === ALL) toggleAll();
-      else if (item) toggleOption(item);
+      const row = rows[activeIndex];
+      if (!row) return;
+      if (row.kind === 'cluster') toggleCluster(row.cluster);
+      else toggleOption(row.option);
     }
   };
 
@@ -292,6 +376,7 @@ export default function LabelMultiSelect({
   }, [open]);
 
   const describedBy = [hint ? hintId : '', summaryId].filter(Boolean).join(' ');
+  const isSearching = normalizedQuery.length > 0;
 
   return (
     <Box ref={rootRef}>
@@ -374,7 +459,7 @@ export default function LabelMultiSelect({
           aria-haspopup="listbox"
           aria-autocomplete="list"
           aria-activedescendant={
-            open && items.length > 0 ? optionId(activeIndex) : undefined
+            open && rows.length > 0 ? optionId(activeIndex) : undefined
           }
           aria-labelledby={labelId}
           aria-describedby={describedBy || undefined}
@@ -444,7 +529,7 @@ export default function LabelMultiSelect({
           }}
           sx={{
             '&:focus': { outline: 'none' },
-            maxHeight: 320,
+            maxHeight: 360,
             overflowY: 'auto',
             overflowAnchor: 'none',
             borderRadius: 2,
@@ -460,16 +545,97 @@ export default function LabelMultiSelect({
             aria-labelledby={labelId}
             sx={{ listStyle: 'none', m: 0, p: 1 }}
           >
-            {items.map((item, index) => {
-              const isAll = item === ALL;
-              const isSelected = isAll ? allSelected : selectedIds.has(item.id);
-              const isMixed = isAll && someSelected;
+            {rows.map((row, index) => {
               const isActive = index === activeIndex;
+
+              if (row.kind === 'cluster') {
+                const clusterLabels = options.filter(
+                  (option) => option.cluster === row.cluster,
+                );
+                const pickedCount = clusterLabels.filter((option) =>
+                  selectedIds.has(option.id),
+                ).length;
+                const allPicked =
+                  clusterLabels.length > 0 && pickedCount === clusterLabels.length;
+                const mixed = pickedCount > 0 && !allPicked;
+
+                return (
+                  <Box
+                    component="li"
+                    key={`cluster:${row.cluster}`}
+                    id={optionId(index)}
+                    role="option"
+                    aria-selected={allPicked}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => {
+                      scrollOnActiveRef.current = false;
+                      setActiveIndex(index);
+                    }}
+                    onClick={() => {
+                      scrollOnActiveRef.current = false;
+                      toggleCluster(row.cluster);
+                    }}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 1,
+                      px: 1,
+                      py: 0.75,
+                      mt: index === 0 ? 0 : 0.75,
+                      borderRadius: 1,
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                      bgcolor: isActive
+                        ? (theme) => alpha(theme.palette.primary.main, 0.1)
+                        : (theme) => alpha(theme.palette.text.primary, 0.04),
+                      '&:hover': {
+                        bgcolor: (theme) =>
+                          alpha(theme.palette.primary.main, isActive ? 0.14 : 0.08),
+                      },
+                    }}
+                  >
+                    <CheckboxMark checked={allPicked} mixed={mixed} />
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Box
+                        component="span"
+                        sx={{
+                          display: 'block',
+                          fontFamily:
+                            'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                          lineHeight: 1.5,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                        title={row.cluster}
+                      >
+                        {row.cluster}
+                      </Box>{' '}
+                      <Box
+                        component="span"
+                        sx={{ display: 'block', fontSize: 11, color: '#475569', lineHeight: 1.5 }}
+                      >
+                        {clusterLabels.length}{' '}
+                        {plural(clusterLabels.length, ['метка', 'метки', 'меток'])}
+                      </Box>
+                      <Box component="span" sx={visuallyHidden}>
+                        {' '}
+                        — выбрать все метки
+                      </Box>
+                    </Box>
+                  </Box>
+                );
+              }
+
+              const option = row.option;
+              const isSelected = selectedIds.has(option.id);
 
               return (
                 <Box
                   component="li"
-                  key={isAll ? 'all' : item.id}
+                  key={`label:${option.id}`}
                   id={optionId(index)}
                   role="option"
                   aria-selected={isSelected}
@@ -480,16 +646,15 @@ export default function LabelMultiSelect({
                   }}
                   onClick={() => {
                     scrollOnActiveRef.current = false;
-                    if (isAll) toggleAll();
-                    else toggleOption(item);
+                    toggleOption(option);
                   }}
                   sx={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: 1,
-                    minHeight: 48,
+                    minHeight: 40,
                     px: 1,
-                    py: 0.75,
+                    py: 0.5,
                     borderRadius: 1,
                     cursor: 'pointer',
                     userSelect: 'none',
@@ -500,57 +665,25 @@ export default function LabelMultiSelect({
                       bgcolor: (theme) =>
                         alpha(theme.palette.primary.main, isActive ? 0.12 : 0.05),
                     },
-                    ...(isAll && {
-                      mb: 0.5,
-                      pb: 1,
-                      borderBottom: '1px solid',
-                      borderColor: 'divider',
-                      borderRadius: '8px 8px 0 0',
-                    }),
                   }}
                 >
-                  <Box
-                    aria-hidden
-                    sx={{
-                      width: 18,
-                      height: 18,
-                      borderRadius: '4px',
-                      border: '2px solid',
-                      borderColor: isSelected || isMixed ? 'primary.main' : 'text.disabled',
-                      bgcolor: isSelected ? 'primary.main' : 'transparent',
-                      display: 'grid',
-                      placeItems: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {isMixed ? (
-                      <RemoveIcon sx={{ fontSize: 12, color: 'primary.main' }} />
-                    ) : isSelected ? (
-                      <CheckIcon sx={{ fontSize: 12, color: 'common.white' }} />
-                    ) : null}
-                  </Box>
-
-                  {isAll ? (
-                    <Box component="span" sx={{ flex: 1, fontSize: 14, fontWeight: 600 }}>
-                      {allSelected ? 'Снять выбор' : 'Выбрать все'}
-                      <Box component="span" sx={{ ml: 0.75, fontWeight: 400 }}>
-                        {' '}({options.length})
-                      </Box>
-                    </Box>
-                  ) : (
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Box
-                        component="span"
-                        sx={{
-                          display: 'block',
-                          fontSize: 14,
-                          fontWeight: isSelected ? 600 : 500,
-                          lineHeight: 1.5,
-                        }}
-                      >
-                        {item.label}
-                      </Box>
-                      {' '}
+                  <CheckboxMark checked={isSelected} />
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Box
+                      component="span"
+                      sx={{
+                        display: 'block',
+                        fontSize: 14,
+                        fontWeight: isSelected ? 600 : 500,
+                        lineHeight: 1.5,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {option.label}
+                    </Box>{' '}
+                    {isSearching ? (
                       <Box
                         component="span"
                         sx={{
@@ -566,15 +699,19 @@ export default function LabelMultiSelect({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {item.cluster}
+                        {option.cluster}
                       </Box>
-                    </Box>
-                  )}
+                    ) : (
+                      <Box component="span" sx={visuallyHidden}>
+                        кластер {option.cluster}
+                      </Box>
+                    )}
+                  </Box>
                 </Box>
               );
             })}
 
-            {filtered.length === 0 && (
+            {rows.length === 0 && (
               <Box
                 component="li"
                 role="option"
@@ -592,17 +729,7 @@ export default function LabelMultiSelect({
       <Box
         aria-live="polite"
         aria-atomic="true"
-        sx={{
-          position: 'absolute',
-          width: '1px',
-          height: '1px',
-          p: 0,
-          m: '-1px',
-          overflow: 'hidden',
-          clip: 'rect(0 0 0 0)',
-          whiteSpace: 'nowrap',
-          border: 0,
-        }}
+        sx={visuallyHidden}
       >
         {announcement}
       </Box>

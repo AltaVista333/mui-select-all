@@ -14,40 +14,141 @@ import LabelMultiSelect from './LabelMultiSelect';
 import type { LabelOption } from './types';
 
 const LABELS: LabelOption[] = [
+  // eu-central-1 · prod
   {
-    id: 'eu-prod/payments',
+    id: 'eu-central-1/payments',
     label: 'payments',
     cluster: 'eu-central-1.k8s.prod.example.com',
   },
   {
-    id: 'us-prod/payments',
+    id: 'eu-central-1/billing',
+    label: 'billing',
+    cluster: 'eu-central-1.k8s.prod.example.com',
+  },
+  {
+    id: 'eu-central-1/checkout',
+    label: 'checkout',
+    cluster: 'eu-central-1.k8s.prod.example.com',
+  },
+  {
+    id: 'eu-central-1/refunds',
+    label: 'refunds',
+    cluster: 'eu-central-1.k8s.prod.example.com',
+  },
+  {
+    id: 'eu-central-1/analytics',
+    label: 'analytics',
+    cluster: 'eu-central-1.k8s.prod.example.com',
+  },
+  // us-east-1 · prod
+  {
+    id: 'us-east-1/payments',
     label: 'payments',
     cluster: 'us-east-1.k8s.prod.example.com',
   },
   {
-    id: 'eu-prod/billing',
-    label: 'billing',
-    cluster: 'eu-central-1.k8s.prod.example.com',
-  },
-  {
-    id: 'us-prod/billing',
+    id: 'us-east-1/billing',
     label: 'billing',
     cluster: 'us-east-1.k8s.prod.example.com',
   },
   {
-    id: 'eu-prod/payments-staging',
-    label: 'payments-staging',
-    cluster: 'eu-central-1.k8s.prod.example.com',
+    id: 'us-east-1/fraud',
+    label: 'fraud',
+    cluster: 'us-east-1.k8s.prod.example.com',
   },
   {
-    id: 'eu-dev/sandbox',
+    id: 'us-east-1/notifications',
+    label: 'notifications',
+    cluster: 'us-east-1.k8s.prod.example.com',
+  },
+  {
+    id: 'us-east-1/search',
+    label: 'search',
+    cluster: 'us-east-1.k8s.prod.example.com',
+  },
+  // eu-west-1 · staging
+  {
+    id: 'eu-west-1/sandbox',
     label: 'sandbox',
-    cluster: 'eu-west-1.k8s.dev.example.com',
+    cluster: 'eu-west-1.k8s.staging.example.com',
   },
   {
-    id: 'us-dev/playground',
+    id: 'eu-west-1/qa',
+    label: 'qa',
+    cluster: 'eu-west-1.k8s.staging.example.com',
+  },
+  {
+    id: 'eu-west-1/loadtest',
+    label: 'loadtest',
+    cluster: 'eu-west-1.k8s.staging.example.com',
+  },
+  {
+    id: 'eu-west-1/demo',
+    label: 'demo',
+    cluster: 'eu-west-1.k8s.staging.example.com',
+  },
+  // us-west-2 · dev
+  {
+    id: 'us-west-2/playground',
     label: 'playground',
     cluster: 'us-west-2.k8s.dev.example.com',
+  },
+  {
+    id: 'us-west-2/experiments',
+    label: 'experiments',
+    cluster: 'us-west-2.k8s.dev.example.com',
+  },
+  {
+    id: 'us-west-2/dev-tools',
+    label: 'dev-tools',
+    cluster: 'us-west-2.k8s.dev.example.com',
+  },
+  {
+    id: 'us-west-2/preview',
+    label: 'preview',
+    cluster: 'us-west-2.k8s.dev.example.com',
+  },
+  // ap-south-1 · prod
+  {
+    id: 'ap-south-1/payments',
+    label: 'payments',
+    cluster: 'ap-south-1.k8s.prod.example.com',
+  },
+  {
+    id: 'ap-south-1/ledger',
+    label: 'ledger',
+    cluster: 'ap-south-1.k8s.prod.example.com',
+  },
+  {
+    id: 'ap-south-1/reporting',
+    label: 'reporting',
+    cluster: 'ap-south-1.k8s.prod.example.com',
+  },
+  {
+    id: 'ap-south-1/ml-serving',
+    label: 'ml-serving',
+    cluster: 'ap-south-1.k8s.prod.example.com',
+  },
+  // ap-southeast-1 · prod
+  {
+    id: 'ap-southeast-1/payments',
+    label: 'payments',
+    cluster: 'ap-southeast-1.k8s.prod.example.com',
+  },
+  {
+    id: 'ap-southeast-1/payouts',
+    label: 'payouts',
+    cluster: 'ap-southeast-1.k8s.prod.example.com',
+  },
+  {
+    id: 'ap-southeast-1/risk',
+    label: 'risk',
+    cluster: 'ap-southeast-1.k8s.prod.example.com',
+  },
+  {
+    id: 'ap-southeast-1/settlement',
+    label: 'settlement',
+    cluster: 'ap-southeast-1.k8s.prod.example.com',
   },
 ];
 
@@ -117,8 +218,8 @@ export default function App() {
               Выбор меток
             </Typography>
             <Typography variant="body1" color="text.secondary">
-              Можно выбрать несколько пар «метка + кластер». В строке видно только
-              количество выбранных, полный список — в выпадающем меню.
+              Метки сгруппированы по кластерам: можно выбрать все метки в одном
+              кластере, а метки остальных кластеров из списка исчезают.
             </Typography>
           </Box>
 
