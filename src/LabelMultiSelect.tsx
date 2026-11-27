@@ -26,6 +26,8 @@ type LabelMultiSelectProps = {
   label: string;
   hint?: string;
   placeholder?: string;
+  /** Текст в пустом поле, когда ничего не выбрано. */
+  emptyText?: string;
 };
 
 export default function LabelMultiSelect({
@@ -35,6 +37,7 @@ export default function LabelMultiSelect({
   label,
   hint,
   placeholder = 'Поиск…',
+  emptyText = 'Метки не выбраны',
 }: LabelMultiSelectProps) {
   const labelId = useId();
   const inputId = useId();
@@ -359,7 +362,7 @@ export default function LabelMultiSelect({
           id={inputId}
           type="text"
           value={query}
-          placeholder={placeholder}
+          placeholder={value.length === 0 ? emptyText : placeholder}
           autoComplete="off"
           spellCheck={false}
           role="combobox"

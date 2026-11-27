@@ -200,7 +200,7 @@ export default function App() {
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.25 }}>
               {selected.length > 0
                 ? `Выбрано меток: ${selected.length} из ${LABELS.length}`
-                : 'Ничего не выбрано'}
+                : 'Метки не выбраны'}
             </Typography>
           </Paper>
 
