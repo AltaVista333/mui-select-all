@@ -291,9 +291,7 @@ export default function LabelMultiSelect({
     return () => window.removeEventListener('resize', handleResize);
   }, [open]);
 
-  const describedBy = [hint ? hintId : '', value.length > 0 ? summaryId : '']
-    .filter(Boolean)
-    .join(' ');
+  const describedBy = [hint ? hintId : '', summaryId].filter(Boolean).join(' ');
 
   return (
     <Box ref={rootRef}>
@@ -332,29 +330,34 @@ export default function LabelMultiSelect({
           },
         }}
       >
-        {value.length > 0 && (
-          <Box
-            component="span"
-            id={summaryId}
-            title={value.map((option) => `${option.label} · ${option.cluster}`).join('\n')}
-            sx={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              px: 1,
-              py: 0.25,
-              borderRadius: 99,
-              bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
-              color: 'primary.main',
-              fontSize: 13,
-              fontWeight: 600,
-              lineHeight: 1.6,
-              whiteSpace: 'nowrap',
-              flexShrink: 0,
-            }}
-          >
-            Выбрано меток: {value.length}
-          </Box>
-        )}
+        <Box
+          component="span"
+          id={summaryId}
+          title={
+            value.length > 0
+              ? value.map((option) => `${option.label} · ${option.cluster}`).join('\n')
+              : undefined
+          }
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            px: 1,
+            py: 0.25,
+            borderRadius: 99,
+            bgcolor: (theme) =>
+              value.length > 0
+                ? alpha(theme.palette.primary.main, 0.08)
+                : alpha(theme.palette.text.primary, 0.06),
+            color: value.length > 0 ? 'primary.main' : '#475569',
+            fontSize: 13,
+            fontWeight: 600,
+            lineHeight: 1.6,
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          {value.length > 0 ? `Выбрано меток: ${value.length}` : emptyText}
+        </Box>
 
         <Box
           component="input"
@@ -362,7 +365,7 @@ export default function LabelMultiSelect({
           id={inputId}
           type="text"
           value={query}
-          placeholder={value.length === 0 ? emptyText : placeholder}
+          placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
           role="combobox"
